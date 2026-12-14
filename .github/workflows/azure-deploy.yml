@@ -1,0 +1,48 @@
+name: Diegimas į Azure App Service
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  AZURE_WEBAPP_NAME: ukiogerybes   # <- pakeisk į savo Web App pavadinimą
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_mysql, bcmath, fileinfo
+          tools: composer:v2
+
+      - name: Composer (be dev paketų)
+        run: composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Frontend build (Vite + React)
+        run: |
+          npm ci
+          npm run build
+
+      - name: Paruošti archyvą
+        run: |
+          rm -rf node_modules tests .git .github
+          zip -r release.zip . -x '*.env' > /dev/null
+
+      - name: Diegti į Azure
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ env.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: release.zip
