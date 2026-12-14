@@ -1,0 +1,2523 @@
+openapi: 3.0.3
+info:
+  title: Ūkio Gėrybės API
+  version: 1.0.0
+  description: 'Ūkininkų produkcijos platformos REST API. Hierarchija: Kategorija → Produktas → Atsiliepimas. Rolės: buyer, farmer, admin. Autorizacija:
+    JWT (HS256), access žetonas galioja 15 min, refresh 30 d. Visoms užklausoms rekomenduojama antraštė Accept: application/json.'
+servers:
+- url: http://localhost:8000/api/v1
+  description: Vietinė aplinka
+tags:
+- name: Autentifikacija
+- name: Kategorijos
+- name: Produktai
+- name: Atsiliepimai
+- name: Naudotojai
+paths:
+  /auth/register:
+    post:
+      tags:
+      - Autentifikacija
+      summary: Registracija
+      description: Sukuria pirkėjo arba ūkininko paskyrą ir iš karto grąžina žetonų porą. Ūkininkui privalomi phone, address ir district. Rolės
+        admin pasirinkti negalima.
+      responses:
+        '201':
+          description: Paskyra sukurta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+              example:
+                token_type: Bearer
+                access_token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOjIsInJvbGUiOiJidXllciIsInR5cGUiOiJhY2Nlc3MifQ.signature
+                expires_in: 900
+                refresh_token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOjIsInR5cGUiOiJyZWZyZXNoIn0.signature
+                refresh_expires_in: 2592000
+                user:
+                  id: 2
+                  name: Petras Pirkėjas
+                  email: petras@gmail.com
+                  role: buyer
+        '422':
+          description: Validacijos klaida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The title field is required.
+                errors:
+                  title:
+                  - The title field is required.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - email
+              - password
+              - password_confirmation
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 8
+                password_confirmation:
+                  type: string
+                role:
+                  type: string
+                  enum:
+                  - buyer
+                  - farmer
+                  default: buyer
+                phone:
+                  type: string
+                address:
+                  type: string
+                district:
+                  type: string
+            example:
+              name: Ona Ūkininkė
+              email: ona@ukis.lt
+              password: slaptazodis123
+              password_confirmation: slaptazodis123
+              role: farmer
+              phone: '+37061111111'
+              address: Liepų g. 5, Anykščiai
+              district: Anykščių r.
+      security: []
+      operationId: postAuthRegister
+  /auth/login:
+    post:
+      tags:
+      - Autentifikacija
+      summary: Prisijungimas
+      description: Grąžina access (15 min) ir refresh (30 d.) žetonus.
+      responses:
+        '200':
+          description: Sėkmingai prisijungta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+              example:
+                token_type: Bearer
+                access_token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOjIsInJvbGUiOiJidXllciIsInR5cGUiOiJhY2Nlc3MifQ.signature
+                expires_in: 900
+                refresh_token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOjIsInR5cGUiOiJyZWZyZXNoIn0.signature
+                refresh_expires_in: 2592000
+                user:
+                  id: 2
+                  name: Petras Pirkėjas
+                  email: petras@gmail.com
+                  role: buyer
+        '401':
+          description: Neteisingas el. paštas arba slaptažodis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neteisingas el. paštas arba slaptažodis
+        '403':
+          description: Ši paskyra užblokuota
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Ši paskyra užblokuota
+        '422':
+          description: Validacijos klaida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The title field is required.
+                errors:
+                  title:
+                  - The title field is required.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+            example:
+              email: petras@gmail.com
+              password: password
+      security: []
+      operationId: postAuthLogin
+  /auth/refresh:
+    post:
+      tags:
+      - Autentifikacija
+      summary: Žetonų atnaujinimas
+      description: Pagal refresh žetoną išduoda naują porą. Senas refresh žetonas įtraukiamas į juodąjį sąrašą (rotacija).
+      responses:
+        '200':
+          description: Nauja žetonų pora
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+              example:
+                token_type: Bearer
+                access_token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOjIsInJvbGUiOiJidXllciIsInR5cGUiOiJhY2Nlc3MifQ.signature
+                expires_in: 900
+                refresh_token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOjIsInR5cGUiOiJyZWZyZXNoIn0.signature
+                refresh_expires_in: 2592000
+                user:
+                  id: 2
+                  name: Petras Pirkėjas
+                  email: petras@gmail.com
+                  role: buyer
+        '401':
+          description: Negaliojantis arba pasibaigęs refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Negaliojantis arba pasibaigęs refresh token
+        '403':
+          description: Ši paskyra užblokuota
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Ši paskyra užblokuota
+        '422':
+          description: Validacijos klaida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The title field is required.
+                errors:
+                  title:
+                  - The title field is required.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - refresh_token
+              properties:
+                refresh_token:
+                  type: string
+            example:
+              refresh_token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOjIsInR5cGUiOiJyZWZyZXNoIn0.signature
+      security: []
+      operationId: postAuthRefresh
+  /auth/logout:
+    post:
+      tags:
+      - Autentifikacija
+      summary: Atsijungimas
+      description: Access žetonas įtraukiamas į juodąjį sąrašą. Jei pateiktas refresh_token, jis taip pat panaikinamas.
+      responses:
+        '200':
+          description: Atsijungta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Sėkmingai atsijungta
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '422':
+          description: Negaliojantis refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Negaliojantis refresh token
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh_token:
+                  type: string
+            example:
+              refresh_token: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOjIsInR5cGUiOiJyZWZyZXNoIn0.signature
+      security:
+      - bearerAuth: []
+      operationId: postAuthLogout
+  /users/me:
+    get:
+      tags:
+      - Naudotojai
+      summary: Mano profilis
+      description: Grąžina prisijungusio naudotojo duomenis.
+      responses:
+        '200':
+          description: Profilis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              example:
+                id: 2
+                name: Petras Pirkėjas
+                email: petras@gmail.com
+                role: buyer
+                phone: null
+                address: null
+                district: null
+                is_blocked: false
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+      security:
+      - bearerAuth: []
+      operationId: getUsersMe
+    put:
+      tags:
+      - Naudotojai
+      summary: Atnaujinti mano profilį
+      description: Ūkininkui phone, address ir district privalomi.
+      responses:
+        '200':
+          description: Atnaujintas profilis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              example:
+                id: 2
+                name: Petras Petraitis
+                email: petras@gmail.com
+                role: buyer
+                phone: null
+                address: null
+                district: null
+                is_blocked: false
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '422':
+          description: Validacijos klaida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The title field is required.
+                errors:
+                  title:
+                  - The title field is required.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                phone:
+                  type: string
+                address:
+                  type: string
+                district:
+                  type: string
+            example:
+              name: Petras Petraitis
+      security:
+      - bearerAuth: []
+      operationId: putUsersMe
+  /users/me/reviews:
+    get:
+      tags:
+      - Naudotojai
+      summary: Mano atsiliepimai
+      description: Visi prisijungusio naudotojo atsiliepimai, įskaitant laukiančius patvirtinimo.
+      responses:
+        '200':
+          description: Atsiliepimai
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Review'
+              example:
+              - id: 1
+                product_id: 1
+                user_id: 2
+                rating: 5
+                comment: Labai skanus ir šviežias sūris.
+                is_approved: false
+                created_at: '2026-11-09T10:00:00.000000Z'
+                updated_at: '2026-11-09T10:00:00.000000Z'
+                product:
+                  id: 1
+                  title: Naminis sūris
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+      security:
+      - bearerAuth: []
+      operationId: getUsersMeReviews
+  /users:
+    get:
+      tags:
+      - Naudotojai
+      summary: Naudotojų sąrašas (admin)
+      description: Puslapiuojamas sąrašas su filtrais pagal rolę ir paiešką.
+      responses:
+        '200':
+          description: Naudotojai
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Pagination'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/User'
+              example:
+                current_page: 1
+                data:
+                - id: 2
+                  name: Petras Pirkėjas
+                  email: petras@gmail.com
+                  role: buyer
+                  phone: null
+                  address: null
+                  district: null
+                  is_blocked: false
+                first_page_url: http://localhost:8000/api/v1/users?page=1
+                from: 1
+                last_page: 1
+                last_page_url: http://localhost:8000/api/v1/users?page=1
+                next_page_url: null
+                path: http://localhost:8000/api/v1/users
+                per_page: 10
+                prev_page_url: null
+                to: 1
+                total: 1
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės atlikti šio veiksmo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės atlikti šio veiksmo
+      parameters:
+      - name: role
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 'Rolė: buyer, farmer, admin'
+        example: farmer
+      - name: search
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Vardo arba el. pašto fragmentas
+        example: jonas
+      - name: per_page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Įrašų skaičius puslapyje
+        example: 10
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Puslapio numeris
+        example: 1
+      security:
+      - bearerAuth: []
+      operationId: getUsers
+  /users/{id}/blocked:
+    patch:
+      tags:
+      - Naudotojai
+      summary: Blokuoti / atblokuoti naudotoją (admin)
+      description: Administratoriaus paskyros blokuoti negalima.
+      responses:
+        '200':
+          description: Atnaujintas naudotojas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              example:
+                id: 2
+                name: Petras Pirkėjas
+                email: petras@gmail.com
+                role: buyer
+                phone: null
+                address: null
+                district: null
+                is_blocked: true
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės atlikti šio veiksmo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės atlikti šio veiksmo
+        '404':
+          description: Naudotojas nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Naudotojas nerastas
+        '422':
+          description: Administratoriaus paskyros blokuoti negalima
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Administratoriaus paskyros blokuoti negalima
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Naudotojo ID
+        example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - is_blocked
+              properties:
+                is_blocked:
+                  type: boolean
+            example:
+              is_blocked: true
+      security:
+      - bearerAuth: []
+      operationId: patchUsersIdBlocked
+  /users/{id}:
+    delete:
+      tags:
+      - Naudotojai
+      summary: Pašalinti naudotoją (admin)
+      description: Kartu ištrinami naudotojo produktai ir atsiliepimai.
+      responses:
+        '200':
+          description: Pašalinta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Naudotojas sėkmingai pašalintas
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės atlikti šio veiksmo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės atlikti šio veiksmo
+        '404':
+          description: Naudotojas nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Naudotojas nerastas
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Naudotojo ID
+        example: 1
+      security:
+      - bearerAuth: []
+      operationId: deleteUsersId
+  /categories:
+    get:
+      tags:
+      - Kategorijos
+      summary: Kategorijų sąrašas
+      description: Puslapiuojamas sąrašas su filtru pagal pavadinimą. Viešas.
+      responses:
+        '200':
+          description: Kategorijos
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Pagination'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Category'
+              example:
+                current_page: 1
+                data:
+                - id: 1
+                  title: Pieno produktai
+                  description: Švieži kaimiški pieno gaminiai.
+                  products_count: 3
+                  created_at: '2026-11-09T10:00:00.000000Z'
+                  updated_at: '2026-11-09T10:00:00.000000Z'
+                first_page_url: http://localhost:8000/api/v1/categories?page=1
+                from: 1
+                last_page: 1
+                last_page_url: http://localhost:8000/api/v1/categories?page=1
+                next_page_url: null
+                path: http://localhost:8000/api/v1/categories
+                per_page: 10
+                prev_page_url: null
+                to: 1
+                total: 1
+      parameters:
+      - name: title
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Pavadinimo fragmentas
+        example: Pieno
+      - name: per_page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Įrašų skaičius puslapyje
+        example: 10
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Puslapio numeris
+        example: 1
+      security: []
+      operationId: getCategories
+    post:
+      tags:
+      - Kategorijos
+      summary: Sukurti kategoriją (admin)
+      description: Tik administratorius.
+      responses:
+        '201':
+          description: Sukurta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+              example:
+                id: 1
+                title: Pieno produktai
+                description: Švieži kaimiški pieno gaminiai.
+                created_at: '2026-11-09T10:00:00.000000Z'
+                updated_at: '2026-11-09T10:00:00.000000Z'
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės atlikti šio veiksmo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės atlikti šio veiksmo
+        '422':
+          description: Validacijos klaida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The title field is required.
+                errors:
+                  title:
+                  - The title field is required.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryInput'
+            example:
+              title: Grūdai ir kruopos
+              description: Ekologiški Lietuvos ūkių grūdai.
+      security:
+      - bearerAuth: []
+      operationId: postCategories
+  /categories/{id}:
+    get:
+      tags:
+      - Kategorijos
+      summary: Gauti kategoriją
+      description: Grąžina kategoriją su hypermedia nuorodomis.
+      responses:
+        '200':
+          description: Kategorija
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Category'
+                  _links:
+                    $ref: '#/components/schemas/Links'
+              example:
+                data:
+                  id: 1
+                  title: Pieno produktai
+                  description: Švieži kaimiški pieno gaminiai.
+                  products_count: 3
+                  created_at: '2026-11-09T10:00:00.000000Z'
+                  updated_at: '2026-11-09T10:00:00.000000Z'
+                _links:
+                  self: http://localhost:8000/api/v1/categories/1
+                  products: http://localhost:8000/api/v1/products?category_id=1
+                  catalog: http://localhost:8000/api/v1/categories/1/catalog
+        '404':
+          description: Kategorija nerasta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Kategorija nerasta
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Kategorijos ID
+        example: 1
+      security: []
+      operationId: getCategoriesId
+    put:
+      tags:
+      - Kategorijos
+      summary: Atnaujinti kategoriją (admin)
+      description: Galima keisti vieną ar abu laukus.
+      responses:
+        '200':
+          description: Atnaujinta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+              example:
+                id: 1
+                title: Pieno produktai
+                description: Atnaujintas aprašymas.
+                products_count: 3
+                created_at: '2026-11-09T10:00:00.000000Z'
+                updated_at: '2026-11-09T10:00:00.000000Z'
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės atlikti šio veiksmo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės atlikti šio veiksmo
+        '404':
+          description: Kategorija nerasta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Kategorija nerasta
+        '422':
+          description: Validacijos klaida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The title field is required.
+                errors:
+                  title:
+                  - The title field is required.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Kategorijos ID
+        example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryInput'
+            example:
+              title: Pieno produktai
+              description: Atnaujintas aprašymas.
+      security:
+      - bearerAuth: []
+      operationId: putCategoriesId
+    delete:
+      tags:
+      - Kategorijos
+      summary: Ištrinti kategoriją (admin)
+      description: Kartu ištrinami kategorijos produktai ir jų atsiliepimai.
+      responses:
+        '204':
+          description: Ištrinta, turinio nėra
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės atlikti šio veiksmo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės atlikti šio veiksmo
+        '404':
+          description: Kategorija nerasta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Kategorija nerasta
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Kategorijos ID
+        example: 1
+      security:
+      - bearerAuth: []
+      operationId: deleteCategoriesId
+  /categories/{id}/catalog:
+    get:
+      tags:
+      - Kategorijos
+      summary: Kategorijos katalogas
+      description: Kategorija su visais produktais ir jų atsiliepimais (resursas iš kelių esybių).
+      responses:
+        '200':
+          description: Katalogas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Category'
+                  _links:
+                    $ref: '#/components/schemas/Links'
+              example:
+                data:
+                  id: 1
+                  title: Pieno produktai
+                  description: Švieži kaimiški pieno gaminiai.
+                  products_count: 3
+                  created_at: '2026-11-09T10:00:00.000000Z'
+                  updated_at: '2026-11-09T10:00:00.000000Z'
+                  products:
+                  - id: 1
+                    category_id: 1
+                    user_id: 1
+                    title: Naminis sūris
+                    price: '4.50'
+                    stock_unit: kg
+                    description: Natūralus karvės pieno sūris, gaminamas ūkyje.
+                    is_approved: true
+                    image_url: http://localhost:8000/storage/products/suris.jpg
+                    created_at: '2026-11-09T10:00:00.000000Z'
+                    updated_at: '2026-11-09T10:00:00.000000Z'
+                    reviews:
+                    - id: 1
+                      product_id: 1
+                      user_id: 2
+                      rating: 5
+                      comment: Labai skanus ir šviežias sūris.
+                      is_approved: true
+                      created_at: '2026-11-09T10:00:00.000000Z'
+                      updated_at: '2026-11-09T10:00:00.000000Z'
+                _links:
+                  self: http://localhost:8000/api/v1/categories/1/catalog
+                  category: http://localhost:8000/api/v1/categories/1
+        '404':
+          description: Kategorija nerasta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Kategorija nerasta
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Kategorijos ID
+        example: 1
+      security: []
+      operationId: getCategoriesIdCatalog
+  /products:
+    get:
+      tags:
+      - Produktai
+      summary: Produktų sąrašas
+      description: Tik patvirtinti produktai. Puslapiavimas (per_page 1–100), filtrai ir _links kiekvienam įrašui. Viešas.
+      responses:
+        '200':
+          description: Produktai
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Pagination'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Product'
+              example:
+                current_page: 1
+                data:
+                - id: 1
+                  category_id: 1
+                  user_id: 1
+                  title: Naminis sūris
+                  price: '4.50'
+                  stock_unit: kg
+                  description: Natūralus karvės pieno sūris, gaminamas ūkyje.
+                  is_approved: true
+                  image_url: http://localhost:8000/storage/products/suris.jpg
+                  created_at: '2026-11-09T10:00:00.000000Z'
+                  updated_at: '2026-11-09T10:00:00.000000Z'
+                  category:
+                    id: 1
+                    title: Pieno produktai
+                  farmer:
+                    id: 1
+                    name: Jonas Ūkininkas
+                    phone: '+37060000000'
+                    address: Ūkio g. 1, Kėdainiai
+                    district: Kėdainių r.
+                  _links:
+                    self: http://localhost:8000/api/v1/products/1
+                    category: http://localhost:8000/api/v1/categories/1
+                    reviews: http://localhost:8000/api/v1/products/1/reviews
+                first_page_url: http://localhost:8000/api/v1/products?page=1
+                from: 1
+                last_page: 1
+                last_page_url: http://localhost:8000/api/v1/products?page=1
+                next_page_url: null
+                path: http://localhost:8000/api/v1/products
+                per_page: 10
+                prev_page_url: null
+                to: 1
+                total: 1
+      parameters:
+      - name: category_id
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Kategorijos ID
+        example: 1
+      - name: max_price
+        in: query
+        required: false
+        schema:
+          type: number
+        description: Didžiausia kaina
+        example: 10
+      - name: district
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Ūkininko rajonas
+        example: Kėdainių
+      - name: per_page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Įrašų puslapyje (1–100)
+        example: 12
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Puslapio numeris
+        example: 1
+      security: []
+      operationId: getProducts
+    post:
+      tags:
+      - Produktai
+      summary: Sukurti produktą (farmer, admin)
+      description: Siunčiama multipart/form-data su nuotrauka. Naujas produktas laukia administratoriaus patvirtinimo.
+      responses:
+        '201':
+          description: Sukurta
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/Product'
+              example:
+                message: Produktas sukurtas
+                data:
+                  id: 6
+                  category_id: 1
+                  user_id: 1
+                  title: Grikių kruopos
+                  price: '4.50'
+                  stock_unit: kg
+                  description: Natūralus karvės pieno sūris, gaminamas ūkyje.
+                  is_approved: false
+                  image_url: http://localhost:8000/storage/products/suris.jpg
+                  created_at: '2026-11-09T10:00:00.000000Z'
+                  updated_at: '2026-11-09T10:00:00.000000Z'
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės atlikti šio veiksmo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės atlikti šio veiksmo
+        '422':
+          description: Validacijos klaida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The title field is required.
+                errors:
+                  title:
+                  - The title field is required.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProductInput'
+            example:
+              category_id: 1
+              title: Grikių kruopos
+              price: 2.8
+              stock_unit: kg
+              description: Skrudintos grikių kruopos.
+      security:
+      - bearerAuth: []
+      operationId: postProducts
+  /products/{id}:
+    get:
+      tags:
+      - Produktai
+      summary: Gauti produktą
+      description: Grąžina produktą su kategorija, atsiliepimais ir _links. Nepatvirtintas produktas grąžina 404.
+      responses:
+        '200':
+          description: Produktas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+              example:
+                id: 1
+                category_id: 1
+                user_id: 1
+                title: Naminis sūris
+                price: '4.50'
+                stock_unit: kg
+                description: Natūralus karvės pieno sūris, gaminamas ūkyje.
+                is_approved: true
+                image_url: http://localhost:8000/storage/products/suris.jpg
+                created_at: '2026-11-09T10:00:00.000000Z'
+                updated_at: '2026-11-09T10:00:00.000000Z'
+                category:
+                  id: 1
+                  title: Pieno produktai
+                reviews:
+                - id: 1
+                  product_id: 1
+                  user_id: 2
+                  rating: 5
+                  comment: Labai skanus ir šviežias sūris.
+                  is_approved: true
+                  created_at: '2026-11-09T10:00:00.000000Z'
+                  updated_at: '2026-11-09T10:00:00.000000Z'
+                _links:
+                  self: http://localhost:8000/api/v1/products/1
+                  reviews: http://localhost:8000/api/v1/products/1/reviews
+        '404':
+          description: Produktas nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Produktas nerastas
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Produkto ID
+        example: 1
+      security: []
+      operationId: getProductsId
+    put:
+      tags:
+      - Produktai
+      summary: Atnaujinti produktą (savininkas arba admin)
+      description: JSON užklausa arba POST multipart su _method=PUT, jei keičiama nuotrauka. Jei redaguoja ne administratorius, produktas vėl
+        grąžinamas patvirtinti (is_approved = false).
+      responses:
+        '200':
+          description: Atnaujinta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+              example:
+                id: 1
+                category_id: 1
+                user_id: 1
+                title: Naminis sūris
+                price: '5.00'
+                stock_unit: kg
+                description: Natūralus karvės pieno sūris, gaminamas ūkyje.
+                is_approved: false
+                image_url: http://localhost:8000/storage/products/suris.jpg
+                created_at: '2026-11-09T10:00:00.000000Z'
+                updated_at: '2026-11-09T10:00:00.000000Z'
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės redaguoti šio produkto
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės redaguoti šio produkto
+        '404':
+          description: Produktas nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Produktas nerastas
+        '422':
+          description: Validacijos klaida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The title field is required.
+                errors:
+                  title:
+                  - The title field is required.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Produkto ID
+        example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductUpdate'
+            example:
+              price: 5.0
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProductUpdate'
+      security:
+      - bearerAuth: []
+      operationId: putProductsId
+    delete:
+      tags:
+      - Produktai
+      summary: Ištrinti produktą (savininkas arba admin)
+      description: Kartu ištrinami produkto atsiliepimai.
+      responses:
+        '204':
+          description: Ištrinta, turinio nėra
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės ištrinti šio produkto
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės ištrinti šio produkto
+        '404':
+          description: Produktas nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Produktas nerastas
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Produkto ID
+        example: 1
+      security:
+      - bearerAuth: []
+      operationId: deleteProductsId
+  /products/{id}/approval:
+    patch:
+      tags:
+      - Produktai
+      summary: Patvirtinti produktą (admin)
+      description: Administratorius patvirtina arba atšaukia produkto skelbimą.
+      responses:
+        '200':
+          description: Atnaujintas produktas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+              example:
+                id: 1
+                category_id: 1
+                user_id: 1
+                title: Naminis sūris
+                price: '4.50'
+                stock_unit: kg
+                description: Natūralus karvės pieno sūris, gaminamas ūkyje.
+                is_approved: true
+                image_url: http://localhost:8000/storage/products/suris.jpg
+                created_at: '2026-11-09T10:00:00.000000Z'
+                updated_at: '2026-11-09T10:00:00.000000Z'
+                category:
+                  id: 1
+                  title: Pieno produktai
+                farmer:
+                  id: 1
+                  name: Jonas Ūkininkas
+                  phone: '+37060000000'
+                  address: Ūkio g. 1, Kėdainiai
+                  district: Kėdainių r.
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės atlikti šio veiksmo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės atlikti šio veiksmo
+        '404':
+          description: Produktas nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Produktas nerastas
+        '422':
+          description: Validacijos klaida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The title field is required.
+                errors:
+                  title:
+                  - The title field is required.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Produkto ID
+        example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - is_approved
+              properties:
+                is_approved:
+                  type: boolean
+            example:
+              is_approved: true
+      security:
+      - bearerAuth: []
+      operationId: patchProductsIdApproval
+  /admin/products/pending:
+    get:
+      tags:
+      - Produktai
+      summary: Nepatvirtinti produktai (admin)
+      description: Produktai, laukiantys patvirtinimo.
+      responses:
+        '200':
+          description: Produktai
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Pagination'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Product'
+              example:
+                current_page: 1
+                data:
+                - id: 1
+                  category_id: 1
+                  user_id: 1
+                  title: Naminis sūris
+                  price: '4.50'
+                  stock_unit: kg
+                  description: Natūralus karvės pieno sūris, gaminamas ūkyje.
+                  is_approved: false
+                  image_url: http://localhost:8000/storage/products/suris.jpg
+                  created_at: '2026-11-09T10:00:00.000000Z'
+                  updated_at: '2026-11-09T10:00:00.000000Z'
+                first_page_url: http://localhost:8000/api/v1/admin/products/pending?page=1
+                from: 1
+                last_page: 1
+                last_page_url: http://localhost:8000/api/v1/admin/products/pending?page=1
+                next_page_url: null
+                path: http://localhost:8000/api/v1/admin/products/pending
+                per_page: 10
+                prev_page_url: null
+                to: 1
+                total: 1
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės atlikti šio veiksmo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės atlikti šio veiksmo
+      parameters:
+      - name: per_page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Įrašų skaičius puslapyje
+        example: 10
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Puslapio numeris
+        example: 1
+      security:
+      - bearerAuth: []
+      operationId: getAdminProductsPending
+  /farmers/{farmerId}/dashboard:
+    get:
+      tags:
+      - Produktai
+      summary: Ūkininko panelė
+      description: 'Sujungtas resursas: ūkininkas, jo produktai ir jų atsiliepimai. Mato tik pats ūkininkas arba admin.'
+      responses:
+        '200':
+          description: Panelė
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  farmer:
+                    type: object
+                  total_products:
+                    type: integer
+                  products:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Product'
+              example:
+                farmer:
+                  id: 1
+                  name: Jonas Ūkininkas
+                  email: jonas@ukis.lt
+                total_products: 1
+                products:
+                - id: 1
+                  category_id: 1
+                  user_id: 1
+                  title: Naminis sūris
+                  price: '4.50'
+                  stock_unit: kg
+                  description: Natūralus karvės pieno sūris, gaminamas ūkyje.
+                  is_approved: true
+                  image_url: http://localhost:8000/storage/products/suris.jpg
+                  created_at: '2026-11-09T10:00:00.000000Z'
+                  updated_at: '2026-11-09T10:00:00.000000Z'
+                  reviews:
+                  - id: 1
+                    product_id: 1
+                    user_id: 2
+                    rating: 5
+                    comment: Labai skanus ir šviežias sūris.
+                    is_approved: true
+                    created_at: '2026-11-09T10:00:00.000000Z'
+                    updated_at: '2026-11-09T10:00:00.000000Z'
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės peržiūrėti šios panelės
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės peržiūrėti šios panelės
+        '404':
+          description: Ūkininkas nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Ūkininkas nerastas
+      parameters:
+      - name: farmerId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Ūkininko (naudotojo) ID
+        example: 1
+      security:
+      - bearerAuth: []
+      operationId: getFarmersFarmerIdDashboard
+  /reviews:
+    get:
+      tags:
+      - Atsiliepimai
+      summary: Atsiliepimų sąrašas
+      description: Tik patvirtinti atsiliepimai. Filtras pagal įvertinimą, puslapiavimas. Viešas.
+      responses:
+        '200':
+          description: Atsiliepimai
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Pagination'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Review'
+              example:
+                current_page: 1
+                data:
+                - id: 1
+                  product_id: 1
+                  user_id: 2
+                  rating: 5
+                  comment: Labai skanus ir šviežias sūris.
+                  is_approved: true
+                  created_at: '2026-11-09T10:00:00.000000Z'
+                  updated_at: '2026-11-09T10:00:00.000000Z'
+                first_page_url: http://localhost:8000/api/v1/reviews?page=1
+                from: 1
+                last_page: 1
+                last_page_url: http://localhost:8000/api/v1/reviews?page=1
+                next_page_url: null
+                path: http://localhost:8000/api/v1/reviews
+                per_page: 10
+                prev_page_url: null
+                to: 1
+                total: 1
+      parameters:
+      - name: rating
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Įvertinimas 1–5
+        example: 5
+      - name: per_page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Įrašų skaičius puslapyje
+        example: 10
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Puslapio numeris
+        example: 1
+      security: []
+      operationId: getReviews
+  /reviews/{id}:
+    get:
+      tags:
+      - Atsiliepimai
+      summary: Gauti atsiliepimą
+      description: Atsiliepimas su produktu, autoriumi ir _links.
+      responses:
+        '200':
+          description: Atsiliepimas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Review'
+                  _links:
+                    $ref: '#/components/schemas/Links'
+              example:
+                data:
+                  id: 1
+                  product_id: 1
+                  user_id: 2
+                  rating: 5
+                  comment: Labai skanus ir šviežias sūris.
+                  is_approved: true
+                  created_at: '2026-11-09T10:00:00.000000Z'
+                  updated_at: '2026-11-09T10:00:00.000000Z'
+                  product:
+                    id: 1
+                    title: Naminis sūris
+                  user:
+                    id: 2
+                    name: Petras Pirkėjas
+                _links:
+                  self: http://localhost:8000/api/v1/reviews/1
+                  product: http://localhost:8000/api/v1/products/1
+        '404':
+          description: Atsiliepimas nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Atsiliepimas nerastas
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Atsiliepimo ID
+        example: 1
+      security: []
+      operationId: getReviewsId
+    put:
+      tags:
+      - Atsiliepimai
+      summary: Atnaujinti atsiliepimą (autorius arba admin)
+      description: Po redagavimo atsiliepimas vėl laukia patvirtinimo.
+      responses:
+        '200':
+          description: Atnaujinta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+              example:
+                id: 1
+                product_id: 1
+                user_id: 2
+                rating: 4
+                comment: Geras sūris, bet kiek per sūrus.
+                is_approved: false
+                created_at: '2026-11-09T10:00:00.000000Z'
+                updated_at: '2026-11-09T10:00:00.000000Z'
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės redaguoti šio atsiliepimo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės redaguoti šio atsiliepimo
+        '404':
+          description: Atsiliepimas nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Atsiliepimas nerastas
+        '422':
+          description: Validacijos klaida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The title field is required.
+                errors:
+                  title:
+                  - The title field is required.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Atsiliepimo ID
+        example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewInput'
+            example:
+              rating: 4
+              comment: Geras sūris, bet kiek per sūrus.
+      security:
+      - bearerAuth: []
+      operationId: putReviewsId
+    delete:
+      tags:
+      - Atsiliepimai
+      summary: Ištrinti atsiliepimą (autorius arba admin)
+      description: ''
+      responses:
+        '204':
+          description: Ištrinta, turinio nėra
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės ištrinti šio atsiliepimo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės ištrinti šio atsiliepimo
+        '404':
+          description: Atsiliepimas nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Atsiliepimas nerastas
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Atsiliepimo ID
+        example: 1
+      security:
+      - bearerAuth: []
+      operationId: deleteReviewsId
+  /products/{productId}/reviews:
+    get:
+      tags:
+      - Atsiliepimai
+      summary: Produkto atsiliepimai
+      description: Patvirtinti konkretaus produkto atsiliepimai.
+      responses:
+        '200':
+          description: Atsiliepimai
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Review'
+              example:
+              - id: 1
+                product_id: 1
+                user_id: 2
+                rating: 5
+                comment: Labai skanus ir šviežias sūris.
+                is_approved: true
+                created_at: '2026-11-09T10:00:00.000000Z'
+                updated_at: '2026-11-09T10:00:00.000000Z'
+                user:
+                  id: 2
+                  name: Petras Pirkėjas
+        '404':
+          description: Produktas nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Produktas nerastas
+      parameters:
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Produkto ID
+        example: 1
+      security: []
+      operationId: getProductsProductIdReviews
+    post:
+      tags:
+      - Atsiliepimai
+      summary: Parašyti atsiliepimą
+      description: Bet kuris prisijungęs naudotojas. Autorius imamas iš žetono, atsiliepimas laukia patvirtinimo. Negalima vertinti savo, nepatvirtinto
+        ar jau įvertinto produkto.
+      responses:
+        '201':
+          description: Sukurta
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/Review'
+              example:
+                message: Atsiliepimas pateiktas patvirtinti
+                data:
+                  id: 6
+                  product_id: 1
+                  user_id: 2
+                  rating: 5
+                  comment: Labai skanus ir šviežias sūris.
+                  is_approved: false
+                  created_at: '2026-11-09T10:00:00.000000Z'
+                  updated_at: '2026-11-09T10:00:00.000000Z'
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Savo produkto vertinti negalima
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Savo produkto vertinti negalima
+        '404':
+          description: Produktas nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Produktas nerastas
+        '409':
+          description: Šį produktą jau įvertinote. Galite redaguoti savo atsiliepimą.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Šį produktą jau įvertinote. Galite redaguoti savo atsiliepimą.
+        '422':
+          description: Validacijos klaida arba produktas dar nepatvirtintas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              examples:
+                validacija:
+                  value:
+                    message: The rating field is required.
+                    errors:
+                      rating:
+                      - The rating field is required.
+                nepatvirtintas:
+                  value:
+                    message: Nepatvirtinto produkto vertinti negalima
+      parameters:
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Produkto ID
+        example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewInput'
+            example:
+              rating: 5
+              comment: Labai skanus ir šviežias sūris.
+      security:
+      - bearerAuth: []
+      operationId: postProductsProductIdReviews
+  /categories/{categoryId}/products/{productId}/reviews:
+    get:
+      tags:
+      - Atsiliepimai
+      summary: 'Hierarchinis: kategorija → produktas → atsiliepimai'
+      description: Grąžina produkto atsiliepimus tik tada, kai produktas priklauso nurodytai kategorijai.
+      responses:
+        '200':
+          description: Atsiliepimai
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  category_id:
+                    type: integer
+                  product_id:
+                    type: integer
+                  reviews:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Review'
+              example:
+                category_id: 1
+                product_id: 1
+                reviews:
+                - id: 1
+                  product_id: 1
+                  user_id: 2
+                  rating: 5
+                  comment: Labai skanus ir šviežias sūris.
+                  is_approved: true
+                  created_at: '2026-11-09T10:00:00.000000Z'
+                  updated_at: '2026-11-09T10:00:00.000000Z'
+        '404':
+          description: Produktas šioje kategorijoje nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Produktas šioje kategorijoje nerastas
+      parameters:
+      - name: categoryId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Kategorijos ID
+        example: 1
+      - name: productId
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Produkto ID
+        example: 1
+      security: []
+      operationId: getCategoriesCategoryIdProductsProductIdReviews
+  /admin/reviews/pending:
+    get:
+      tags:
+      - Atsiliepimai
+      summary: Nepatvirtinti atsiliepimai (admin)
+      description: ''
+      responses:
+        '200':
+          description: Atsiliepimai
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Pagination'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Review'
+              example:
+                current_page: 1
+                data:
+                - id: 1
+                  product_id: 1
+                  user_id: 2
+                  rating: 5
+                  comment: Labai skanus ir šviežias sūris.
+                  is_approved: false
+                  created_at: '2026-11-09T10:00:00.000000Z'
+                  updated_at: '2026-11-09T10:00:00.000000Z'
+                first_page_url: http://localhost:8000/api/v1/admin/reviews/pending?page=1
+                from: 1
+                last_page: 1
+                last_page_url: http://localhost:8000/api/v1/admin/reviews/pending?page=1
+                next_page_url: null
+                path: http://localhost:8000/api/v1/admin/reviews/pending
+                per_page: 10
+                prev_page_url: null
+                to: 1
+                total: 1
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės atlikti šio veiksmo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės atlikti šio veiksmo
+      parameters:
+      - name: per_page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Įrašų skaičius puslapyje
+        example: 10
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: Puslapio numeris
+        example: 1
+      security:
+      - bearerAuth: []
+      operationId: getAdminReviewsPending
+  /reviews/{id}/approval:
+    patch:
+      tags:
+      - Atsiliepimai
+      summary: Patvirtinti atsiliepimą (admin)
+      description: ''
+      responses:
+        '200':
+          description: Atnaujintas atsiliepimas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+              example:
+                id: 1
+                product_id: 1
+                user_id: 2
+                rating: 5
+                comment: Labai skanus ir šviežias sūris.
+                is_approved: true
+                created_at: '2026-11-09T10:00:00.000000Z'
+                updated_at: '2026-11-09T10:00:00.000000Z'
+        '401':
+          description: Reikalinga autorizacija
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Reikalinga autorizacija
+        '403':
+          description: Neturite teisės atlikti šio veiksmo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Neturite teisės atlikti šio veiksmo
+        '404':
+          description: Atsiliepimas nerastas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Atsiliepimas nerastas
+        '422':
+          description: Validacijos klaida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: The title field is required.
+                errors:
+                  title:
+                  - The title field is required.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Atsiliepimo ID
+        example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - is_approved
+              properties:
+                is_approved:
+                  type: boolean
+            example:
+              is_approved: true
+      security:
+      - bearerAuth: []
+      operationId: patchReviewsIdApproval
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Message:
+      type: object
+      properties:
+        message:
+          type: string
+      required:
+      - message
+    ValidationError:
+      type: object
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    Links:
+      type: object
+      additionalProperties:
+        type: string
+        format: uri
+      description: Hypermedia (HATEOAS) nuorodos
+    Pagination:
+      type: object
+      description: Laravel puslapiavimo atsakymas
+      properties:
+        current_page:
+          type: integer
+        last_page:
+          type: integer
+        per_page:
+          type: integer
+        total:
+          type: integer
+        from:
+          type: integer
+          nullable: true
+        to:
+          type: integer
+          nullable: true
+        first_page_url:
+          type: string
+        last_page_url:
+          type: string
+        next_page_url:
+          type: string
+          nullable: true
+        prev_page_url:
+          type: string
+          nullable: true
+        path:
+          type: string
+    Category:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+          maxLength: 255
+        description:
+          type: string
+          nullable: true
+        products_count:
+          type: integer
+          description: Patvirtintų produktų skaičius
+        products:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CategoryInput:
+      type: object
+      required:
+      - title
+      properties:
+        title:
+          type: string
+          maxLength: 255
+        description:
+          type: string
+          nullable: true
+    Farmer:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        phone:
+          type: string
+        address:
+          type: string
+        district:
+          type: string
+    Product:
+      type: object
+      properties:
+        id:
+          type: integer
+        category_id:
+          type: integer
+        user_id:
+          type: integer
+        title:
+          type: string
+        price:
+          type: string
+          description: decimal(8,2)
+          example: '4.50'
+        stock_unit:
+          type: string
+          enum:
+          - kg
+          - vnt.
+          - l
+          - pak.
+          description: Kainos matavimo vienetas
+        description:
+          type: string
+          nullable: true
+        is_approved:
+          type: boolean
+        image_url:
+          type: string
+          format: uri
+          nullable: true
+        category:
+          $ref: '#/components/schemas/Category'
+        farmer:
+          $ref: '#/components/schemas/Farmer'
+        reviews:
+          type: array
+          items:
+            $ref: '#/components/schemas/Review'
+        _links:
+          $ref: '#/components/schemas/Links'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ProductInput:
+      type: object
+      required:
+      - category_id
+      - title
+      - price
+      - stock_unit
+      - image
+      properties:
+        category_id:
+          type: integer
+        user_id:
+          type: integer
+          description: Tik administratoriui; kitiems imamas iš žetono
+        title:
+          type: string
+          maxLength: 255
+        price:
+          type: number
+          minimum: 0
+          maximum: 999999.99
+        stock_unit:
+          type: string
+          enum:
+          - kg
+          - vnt.
+          - l
+          - pak.
+          description: Kainos matavimo vienetas
+        description:
+          type: string
+        image:
+          type: string
+          format: binary
+          description: jpg, jpeg, png, webp; iki 5 MB
+    ProductUpdate:
+      type: object
+      description: Visi laukai neprivalomi. Siunčiant failą naudoti POST su _method=PUT.
+      properties:
+        _method:
+          type: string
+          enum:
+          - PUT
+        category_id:
+          type: integer
+        title:
+          type: string
+        price:
+          type: number
+        stock_unit:
+          type: string
+          enum:
+          - kg
+          - vnt.
+          - l
+          - pak.
+          description: Kainos matavimo vienetas
+        description:
+          type: string
+        image:
+          type: string
+          format: binary
+    Review:
+      type: object
+      properties:
+        id:
+          type: integer
+        product_id:
+          type: integer
+        user_id:
+          type: integer
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+        is_approved:
+          type: boolean
+        product:
+          type: object
+          properties:
+            id:
+              type: integer
+            title:
+              type: string
+        user:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ReviewInput:
+      type: object
+      required:
+      - rating
+      - comment
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum:
+          - buyer
+          - farmer
+          - admin
+        phone:
+          type: string
+          nullable: true
+        address:
+          type: string
+          nullable: true
+        district:
+          type: string
+          nullable: true
+        is_blocked:
+          type: boolean
+    TokenResponse:
+      type: object
+      properties:
+        token_type:
+          type: string
+          example: Bearer
+        access_token:
+          type: string
+        expires_in:
+          type: integer
+          description: Sekundės (15 min)
+        refresh_token:
+          type: string
+        refresh_expires_in:
+          type: integer
+          description: Sekundės (30 d.)
+        user:
+          type: object
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+            email:
+              type: string
+            role:
+              type: string

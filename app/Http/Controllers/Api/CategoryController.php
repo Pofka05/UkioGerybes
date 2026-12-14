@@ -17,15 +17,26 @@ class CategoryController extends Controller
         }
 
         $categories = $query
-            ->withCount('products')
+            ->withCount(['products as products_count' => fn ($query) => $query->where('is_approved', true)])
+            ->with(['products' => fn ($query) => $query->where('is_approved', true)->whereNotNull('image_path')->oldest('id')->limit(1)])
             ->paginate($request->integer('per_page', 10));
+
+        // Kategorijos viršelis: pirmojo patvirtinto produkto nuotrauka
+        $categories->getCollection()->transform(function ($category) {
+            $category->image_url = $category->products->first()?->image_url;
+            $category->unsetRelation('products');
+
+            return $category;
+        });
 
         return response()->json($categories);
     }
 
     public function show($id)
     {
-        $category = Category::withCount('products')->find($id);
+        $category = Category::withCount([
+            'products as products_count' => fn ($query) => $query->where('is_approved', true),
+        ])->find($id);
 
         if (! $category) {
             return response()->json([

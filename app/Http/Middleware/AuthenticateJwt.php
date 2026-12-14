@@ -9,7 +9,7 @@ use DomainException;
 use Firebase\JWT\BeforeValidException;
 use Firebase\JWT\ExpiredException;
 use Firebase\JWT\SignatureInvalidException;
-use Firebase\JWT\UnexpectedValueException;
+use UnexpectedValueException;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Response;
@@ -40,6 +40,9 @@ class AuthenticateJwt
 
         if (! $user || $user->role !== $claims->role) {
             return response()->json(['message' => 'Naudotojas nebegalioja'], 401);
+        }
+        if ($user->is_blocked) {
+            return response()->json(['message' => 'Ši paskyra užblokuota'], 403);
         }
 
         $request->attributes->set('jwt_claims', $claims);

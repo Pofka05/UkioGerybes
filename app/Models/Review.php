@@ -11,10 +11,12 @@ class Review extends Model
         'user_id',
         'rating',
         'comment',
+        'is_approved',
     ];
 
     protected $casts = [
         'rating' => 'integer',
+        'is_approved' => 'boolean',
     ];
 
     public function product()

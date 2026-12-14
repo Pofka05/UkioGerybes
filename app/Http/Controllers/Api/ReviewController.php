@@ -12,6 +12,7 @@ class ReviewController extends Controller
     public function index(Request $request)
     {
         $query = Review::with(['product', 'user']);
+        $query->where('is_approved', true);
 
         if ($request->filled('rating')) {
             $query->where('rating', $request->rating);
@@ -47,7 +48,10 @@ class ReviewController extends Controller
             return response()->json(['message' => 'Produktas nerastas'], 404);
         }
 
-        $reviews = Review::where('product_id', $productId)->get();
+        $reviews = Review::with('user')
+            ->where('product_id', $productId)
+            ->where('is_approved', true)
+            ->get();
 
         return response()->json($reviews, 200);
     }
@@ -60,6 +64,20 @@ class ReviewController extends Controller
             return response()->json(['message' => 'Produktas nerastas'], 404);
         }
 
+        $user = $request->user();
+
+        if (! $product->is_approved) {
+            return response()->json(['message' => 'Nepatvirtinto produkto vertinti negalima'], 422);
+        }
+
+        if ((int) $product->user_id === (int) $user->id) {
+            return response()->json(['message' => 'Savo produkto vertinti negalima'], 403);
+        }
+
+        if (Review::where('product_id', $product->id)->where('user_id', $user->id)->exists()) {
+            return response()->json(['message' => 'Šį produktą jau įvertinote. Galite redaguoti savo atsiliepimą.'], 409);
+        }
+
         $validated = $request->validate([
             'rating' => 'required|integer|min:1|max:5',
             'comment' => 'required|string',
@@ -67,10 +85,14 @@ class ReviewController extends Controller
 
         $validated['product_id'] = $productId;
         $validated['user_id'] = $request->user()->id;
+        $validated['is_approved'] = false;
 
         $review = Review::create($validated);
 
-        return response()->json($review, 201);
+        return response()->json([
+            'message' => 'Atsiliepimas pateiktas patvirtinti',
+            'data' => $review,
+        ], 201);
     }
 
     // 13. PUT /api/v1/reviews/{id}
@@ -90,6 +112,7 @@ class ReviewController extends Controller
             'comment' => 'sometimes|string',
         ]);
 
+        $validated['is_approved'] = false;
         $review->update($validated);
 
         return response()->json($review, 200);
@@ -112,6 +135,31 @@ class ReviewController extends Controller
         return response()->json(null, 204);
     }
 
+    public function pending(Request $request)
+    {
+        $query = Review::with(['product', 'user'])
+            ->where('is_approved', false)
+            ->orderByDesc('created_at');
+
+        return response()->json($query->paginate($request->integer('per_page', 10)));
+    }
+
+    public function setApproval(Request $request, $id)
+    {
+        $review = Review::find($id);
+        if (! $review) {
+            return response()->json(['message' => 'Atsiliepimas nerastas'], 404);
+        }
+
+        $validated = $request->validate([
+            'is_approved' => 'required|boolean',
+        ]);
+
+        $review->update(['is_approved' => $validated['is_approved']]);
+
+        return response()->json($review->load(['product', 'user']));
+    }
+
     public function indexFullHierarchy($categoryId, $productId)
     {
         $product = Product::where('id', $productId)
@@ -122,7 +170,9 @@ class ReviewController extends Controller
             return response()->json(['message' => 'Produktas šioje kategorijoje nerastas'], 404);
         }
 
-        $reviews = Review::where('product_id', $productId)->get();
+        $reviews = Review::where('product_id', $productId)
+            ->where('is_approved', true)
+            ->get();
 
         return response()->json([
             'category_id' => (int) $categoryId,
