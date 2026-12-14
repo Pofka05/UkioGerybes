@@ -9,7 +9,7 @@ use DomainException;
 use Firebase\JWT\BeforeValidException;
 use Firebase\JWT\ExpiredException;
 use Firebase\JWT\SignatureInvalidException;
-use Firebase\JWT\UnexpectedValueException;
+use UnexpectedValueException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -26,13 +26,21 @@ class AuthController extends Controller
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'role' => ['sometimes', 'in:buyer,farmer'],
+            'phone' => ['required_if:role,farmer', 'nullable', 'string', 'max:50'],
+            'address' => ['required_if:role,farmer', 'nullable', 'string', 'max:255'],
+            'district' => ['required_if:role,farmer', 'nullable', 'string', 'max:100'],
         ]);
+
+        $isFarmer = ($validated['role'] ?? 'buyer') === 'farmer';
 
         $user = User::create([
             'name' => $validated['name'],
             'email' => $validated['email'],
             'password' => $validated['password'],
             'role' => $validated['role'] ?? 'buyer',
+            'phone' => $isFarmer ? ($validated['phone'] ?? null) : null,
+            'address' => $isFarmer ? ($validated['address'] ?? null) : null,
+            'district' => $isFarmer ? ($validated['district'] ?? null) : null,
         ]);
 
         return $this->tokenResponse($user, 201);
@@ -49,6 +57,9 @@ class AuthController extends Controller
 
         if (! $user || ! Hash::check($credentials['password'], $user->password)) {
             return response()->json(['message' => 'Neteisingas el. paštas arba slaptažodis'], 401);
+        }
+        if ($user->is_blocked) {
+            return response()->json(['message' => 'Ši paskyra užblokuota'], 403);
         }
 
         return $this->tokenResponse($user);
@@ -74,6 +85,12 @@ class AuthController extends Controller
 
         if (! $user) {
             return response()->json(['message' => 'Naudotojas nerastas'], 401);
+        }
+
+        if ($user->is_blocked) {
+            $this->tokens->revoke($claims);
+
+            return response()->json(['message' => 'Ši paskyra užblokuota'], 403);
         }
 
         $this->tokens->revoke($claims);
@@ -117,6 +134,10 @@ class AuthController extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role,
+                'phone' => $user->phone,
+                'address' => $user->address,
+                'district' => $user->district,
+                'is_blocked' => $user->is_blocked,
             ],
         ], $status);
     }
