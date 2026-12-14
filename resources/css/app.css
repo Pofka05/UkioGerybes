@@ -23,7 +23,7 @@ svg { width: 20px; height: 20px; }
 
 .site-header {
   height: 78px; padding: 0 max(4vw, 24px); display: grid;
-  grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr);
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   align-items: center; gap: 24px; background: rgba(255,255,255,.96);
   border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20;
   backdrop-filter: blur(12px);
@@ -164,12 +164,21 @@ textarea.field { resize: vertical; }
 .toast.error { background: var(--danger); }
 @keyframes toastIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: none; } }
 
+@media (max-width: 1200px) {
+  .site-header { gap: 14px; }
+  .main-nav { gap: 2px; }
+  .nav-item { padding: 0 9px; }
+  .nav-item svg { display: none; }
+  .profile-button { max-width: 140px; }
+}
+
 @media (max-width: 900px) {
   .site-header { grid-template-columns: 1fr auto auto; height: 68px; }
   .menu-toggle { display: flex; }
   .main-nav { display: none; position: absolute; left: 16px; right: 16px; top: 76px; background: white; border: 1px solid var(--line); border-radius: 12px; padding: 8px; box-shadow: var(--shadow); flex-direction: column; align-items: stretch; }
   .main-nav.open { display: flex; }
-  .nav-item { width: 100%; }
+  .nav-item { width: 100%; padding: 0 14px; }
+  .nav-item svg { display: block; }
   .hero { grid-template-columns: 1fr 260px; }
   .category-grid, .product-grid, .review-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .site-footer { grid-template-columns: 1fr 1fr; }
