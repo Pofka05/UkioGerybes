@@ -1,58 +1,217 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Ūkio Gėrybės
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Ūkininkų produkcijos platforma: ūkininkai skelbia savo produktus, pirkėjai juos naršo ir palieka atsiliepimus, o administratorius tvirtina turinį ir valdo naudotojus.
 
-## About Laravel
+Projektas sukurtas modulio „Saityno taikomųjų programų projektavimas“ laboratoriniams darbams (IFK-4, Povilas Dainauskas).
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- **Veikianti sistema:** https://ukiogerybes.azurewebsites.net
+- **API bazinis adresas:** `https://ukiogerybes.azurewebsites.net/api/v1`
+- **API specifikacija (OpenAPI 3.0):** [`docs/openapi.yaml`](docs/openapi.yaml)
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Turinys
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+1. [Sistemos paskirtis](#sistemos-paskirtis)
+2. [Funkciniai reikalavimai](#funkciniai-reikalavimai)
+3. [Technologijos ir architektūra](#technologijos-ir-architektūra)
+4. [Duomenų modelis](#duomenų-modelis)
+5. [Autentifikacija ir rolės](#autentifikacija-ir-rolės)
+6. [API metodai](#api-metodai)
+7. [Paleidimas lokaliai](#paleidimas-lokaliai)
+8. [Demonstraciniai naudotojai](#demonstraciniai-naudotojai)
+9. [Diegimas į Azure](#diegimas-į-azure)
+10. [Saugyklos struktūra ir šakos](#saugyklos-struktūra-ir-šakos)
 
-## Learning Laravel
+## Sistemos paskirtis
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+Sistema leidžia smulkiems ūkininkams pristatyti savo produkciją (pieno produktus, daržoves, vaisius, medų ir kt.) vienoje vietoje, o pirkėjams patogiai rasti produktus pagal kategoriją, kainą ar rajoną ir pasidalinti nuomone apie juos.
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+Duomenys sudaro hierarchiją **Kategorija → Produktas → Atsiliepimas**.
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+## Funkciniai reikalavimai
 
-## Agentic Development
+**Svečias (neprisijungęs naudotojas)**
+- Peržiūrėti kategorijas, patvirtintus produktus ir patvirtintus atsiliepimus.
+- Filtruoti produktus pagal kategoriją, didžiausią kainą ir ūkininko rajoną.
+- Užsiregistruoti kaip pirkėjas arba ūkininkas, prisijungti.
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+**Pirkėjas (`buyer`)**
+- Rašyti, redaguoti ir šalinti savo atsiliepimus apie produktus.
+- Peržiūrėti ir redaguoti savo profilį, matyti savo atsiliepimus.
+
+**Ūkininkas (`farmer`)**
+- Viskas, ką gali pirkėjas.
+- Kurti, redaguoti ir šalinti savo produktus (su nuotrauka). Nauji produktai laukia administratoriaus patvirtinimo.
+- Matyti savo valdymo skydelį (produktai, atsiliepimai, statistika).
+
+**Administratorius (`admin`)**
+- Kurti, redaguoti ir šalinti kategorijas.
+- Tvirtinti arba atmesti produktus ir atsiliepimus.
+- Valdyti bet kurį produktą ar atsiliepimą.
+- Peržiūrėti naudotojus, juos blokuoti, atblokuoti ir šalinti.
+
+## Technologijos ir architektūra
+
+| Dalis | Technologija |
+|---|---|
+| Serverio dalis (REST API) | PHP 8.3+, Laravel 13 |
+| Autentifikacija | JWT (`firebase/php-jwt`, HS256), access + refresh žetonai |
+| Kliento dalis | React 19 (SPA), Vite 8, Tailwind CSS 4 |
+| Duomenų bazė | SQLite lokaliai, MySQL Azure aplinkoje |
+| Diegimas | Azure App Service (Linux, nginx + PHP-FPM), GitHub Actions |
+
+Kliento dalis (`resources/js/app.jsx`) yra vieno puslapio React programa, kuri su serveriu bendrauja tik per REST API (`/api/v1`). Serveris grąžina JSON, klaidos pateikiamos su tinkamais HTTP būsenos kodais (400, 401, 403, 404, 422 ir kt.).
+
+## Duomenų modelis
+
+| Esybė | Pagrindiniai laukai |
+|---|---|
+| `User` | vardas, el. paštas, slaptažodis, rolė (`buyer`, `farmer`, `admin`), telefonas, adresas, rajonas, `is_blocked` |
+| `Category` | pavadinimas, aprašymas |
+| `Product` | pavadinimas, aprašymas, kaina, matavimo vienetas, nuotrauka, kategorija, ūkininkas, `is_approved` |
+| `Review` | įvertinimas (1–5), komentaras, produktas, autorius, `is_approved` |
+
+Ryšiai: kategorija turi daug produktų, produktas turi daug atsiliepimų, ūkininkas turi daug produktų, naudotojas turi daug atsiliepimų.
+
+## Autentifikacija ir rolės
+
+- Prisijungus (`POST /auth/login`) arba užsiregistravus grąžinama žetonų pora.
+- **Access žetonas** galioja 15 min., **refresh žetonas** galioja 30 d.
+- Apsaugoti metodai reikalauja antraštės `Authorization: Bearer <access_token>`.
+- `POST /auth/refresh` išduoda naują žetonų porą, o senas refresh žetonas tampa negaliojantis.
+- `POST /auth/logout` įtraukia žetoną į juodąjį sąrašą (`jwt_token_blacklist`).
+- Rolių tikrinimą atlieka `RoleMiddleware`, užblokuoti naudotojai prisijungti negali.
+- Rekomenduojama visoms užklausoms siųsti `Accept: application/json`.
+
+## API metodai
+
+Visi adresai prasideda `/api/v1`. Išsamus aprašas su užklausų ir atsakymų pavyzdžiais pateiktas [`docs/openapi.yaml`](docs/openapi.yaml).
+
+**Autentifikacija**
+
+| Metodas | Adresas | Prieiga |
+|---|---|---|
+| POST | `/auth/register` | visi |
+| POST | `/auth/login` | visi |
+| POST | `/auth/refresh` | visi (su refresh žetonu) |
+| POST | `/auth/logout` | prisijungę |
+
+**Kategorijos**
+
+| Metodas | Adresas | Prieiga |
+|---|---|---|
+| GET | `/categories` | visi |
+| GET | `/categories/{id}` | visi |
+| GET | `/categories/{id}/catalog` | visi |
+| POST | `/categories` | admin |
+| PUT | `/categories/{id}` | admin |
+| DELETE | `/categories/{id}` | admin |
+
+**Produktai**
+
+| Metodas | Adresas | Prieiga |
+|---|---|---|
+| GET | `/products?category_id=&max_price=&district=&per_page=` | visi |
+| GET | `/products/{id}` | visi |
+| POST | `/products` | farmer, admin |
+| PUT | `/products/{id}` | savininkas arba admin |
+| DELETE | `/products/{id}` | savininkas arba admin |
+| PATCH | `/products/{id}/approval` | admin |
+| GET | `/admin/products/pending` | admin |
+| GET | `/farmers/{farmerId}/dashboard` | pats ūkininkas arba admin |
+
+**Atsiliepimai**
+
+| Metodas | Adresas | Prieiga |
+|---|---|---|
+| GET | `/reviews` | visi |
+| GET | `/reviews/{id}` | visi |
+| GET | `/products/{productId}/reviews` | visi |
+| GET | `/categories/{categoryId}/products/{productId}/reviews` | visi (hierarchinis) |
+| POST | `/products/{productId}/reviews` | prisijungę |
+| PUT | `/reviews/{id}` | autorius arba admin |
+| DELETE | `/reviews/{id}` | autorius arba admin |
+| PATCH | `/reviews/{id}/approval` | admin |
+| GET | `/admin/reviews/pending` | admin |
+
+**Naudotojai**
+
+| Metodas | Adresas | Prieiga |
+|---|---|---|
+| GET | `/users/me` | prisijungę |
+| PUT | `/users/me` | prisijungę |
+| GET | `/users/me/reviews` | prisijungę |
+| GET | `/users` | admin |
+| PATCH | `/users/{id}/blocked` | admin |
+| DELETE | `/users/{id}` | admin |
+
+## Paleidimas lokaliai
+
+Reikia: PHP 8.3+, Composer, Node.js 22+ ir npm.
 
 ```bash
-composer require laravel/boost --dev
+git clone https://github.com/Pofka05/UkioGerybes.git
+cd UkioGerybes
 
-php artisan boost:install
+composer install
+cp .env.example .env
+php artisan key:generate
+
+# SQLite duomenų bazė (numatytoji)
+touch database/database.sqlite
+php artisan migrate --seed
+php artisan storage:link
+
+npm install
+npm run build
+
+php artisan serve
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+Programa bus pasiekiama adresu http://localhost:8000, API adresu http://localhost:8000/api/v1.
 
-## Contributing
+Kuriant patogiau vienu metu paleisti `php artisan serve` ir `npm run dev` (Vite su karštu perkrovimu).
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+Testai paleidžiami komanda `php artisan test`.
 
-## Code of Conduct
+## Demonstraciniai naudotojai
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+`php artisan migrate --seed` sukuria 6 kategorijas, 20 produktų su nuotraukomis, atsiliepimus ir šiuos naudotojus. Visų slaptažodis: `password`.
 
-## Security Vulnerabilities
+| Rolė | El. paštas |
+|---|---|
+| admin | `admin@ukis.lt` |
+| farmer | `jonas@ukis.lt`, `rasa@bitynas.lt`, `tomas@sodas.lt`, `ona@darzai.lt` |
+| buyer | `petras@gmail.com`, `laura@gmail.com`, `mantas@gmail.com`, `egle@gmail.com` |
+| buyer (užblokuotas) | `darius@gmail.com` |
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## Diegimas į Azure
 
-## License
+Sistema įdiegta Azure App Service (Linux, PHP) su Azure Database for MySQL.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+- Kiekvienas `push` į `main` šaką paleidžia GitHub Actions darbo eigą [`.github/workflows/azure-deploy.yml`](.github/workflows/azure-deploy.yml): įdiegiamos Composer priklausomybės, sukompiliuojama React kliento dalis ir archyvas įkeliamas į App Service.
+- Diegimui reikalinga GitHub paslaptis `AZURE_WEBAPP_PUBLISH_PROFILE`.
+- Startuojant konteineriui vykdomas [`azure/startup.sh`](azure/startup.sh): nustatomas nginx (`azure/nginx-default`, šaknis `public/`), įkeltos nuotraukos laikomos nuolatinėje `/home/data` vietoje, paleidžiamos migracijos ir sukuriamos konfigūracijos talpyklos.
+- Aplinkos kintamieji (`APP_KEY`, `APP_ENV=production`, `DB_*` ir kt.) nustatomi App Service konfigūracijoje, o ne `.env` faile.
+
+## Saugyklos struktūra ir šakos
+
+```
+app/Http/Controllers/Api/   REST API valdikliai
+app/Http/Middleware/        JWT, rolių ir įvesties tikrinimas
+app/Models/                 Eloquent modeliai
+app/Services/               JWT žetonų servisas
+database/migrations/        DB schemos migracijos
+database/seeders/           Demonstraciniai duomenys ir nuotraukos
+resources/js/app.jsx        React kliento dalis
+routes/api.php              API maršrutai
+docs/openapi.yaml           OpenAPI specifikacija
+azure/                      Azure nginx ir paleidimo skriptas
+.github/workflows/          Automatinis diegimas
+```
+
+| Šaka | Turinys |
+|---|---|
+| `Pirmas-Laboratorinis` | 1 laboratorinis darbas: REST API (CRUD, hierarchija) |
+| `Antras-Laboratorinis-darbas` | 2 laboratorinis darbas: autentifikacija ir autorizacija (JWT, rolės) |
+| `Trečias-Laboratorinis-darbas` | 3 laboratorinis darbas: kliento dalis ir diegimas |
+| `main` | Galutinė versija, automatiškai diegiama į Azure |
